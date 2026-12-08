@@ -644,11 +644,23 @@ safe('T21 Codex agent profiles', function () {
   const d = mk('codex-roles');
   check('T21 install', run(['install', d, '--target', 'codex', '--no-design-skill']).status === 0);
   const roles = fs.readdirSync(path.join(KIT, 'kit/agents')).map(f => f.replace('.md', ''));
+  const effortByRole = {
+    'explore-opus': 'medium',
+    'impl-sonnet': 'medium',
+    'product-critic': 'medium',
+    'ui-designer': 'medium',
+    'arch-critic': 'high',
+    'impl-opus': 'high',
+    'review-opus': 'xhigh',
+  };
   for (const role of roles) {
     const description = /^description: (.+)$/m.exec(fs.readFileSync(path.join(KIT, 'kit/agents', role + '.md'), 'utf8'));
     check('T21 Claude description is YAML-safe ' + role, !!description && typeof JSON.parse(description[1]) === 'string');
     const text = read(d, '.codex/agents/' + role + '.toml');
-    check('T21 model and effort ' + role, text.includes('model = "gpt-6.2-sol"') && text.includes('model_reasoning_effort = "' + (role === 'explore-opus' ? 'medium' : 'high') + '"') && text.includes('name = "' + role + '"') && text.includes('developer_instructions = '));
+    check('T21 model and effort ' + role,
+      text.includes('model = "gpt-6.2-sol"') &&
+      text.includes('model_reasoning_effort = "' + effortByRole[role] + '"') &&
+      text.includes('name = "' + role + '"') && text.includes('developer_instructions = '));
   }
   write(d, '.codex/agents/custom.toml', 'user profile');
   write(d, '.codex/agents/explore-opus.toml', 'drift');
