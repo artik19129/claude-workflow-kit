@@ -1,6 +1,6 @@
 name = "arch-critic"
 description = "Архитектурный критик: что ломается, контракты, схема данных, миграции, ограничения, альтернативы, план по зонам с интерфейсами, оценка. Только чтение; привлекать до спеки при архитектурном риске или нескольких зонах."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 developer_instructions = '''

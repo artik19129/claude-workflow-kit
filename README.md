@@ -89,13 +89,13 @@ Workflow-Task: VC-001
 
 | Роль | Назначение | Claude | Codex | Effort Codex |
 | --- | --- | --- | --- | --- |
-| explore-opus | Исследование, диагностика | claude-opus-5-5 | gpt-6.1-sol | medium |
-| impl-sonnet | Механические правки | sonnet | gpt-6.1-sol | high |
-| impl-opus | Нетривиальная реализация | claude-opus-5-5 | gpt-6.1-sol | high |
-| review-opus | Независимое ревью | claude-opus-5-5 | gpt-6.1-sol | high |
-| product-critic | Продуктовые риски | claude-opus-5-5 | gpt-6.1-sol | high |
-| arch-critic | Архитектурные риски | claude-opus-5-5 | gpt-6.1-sol | high |
-| ui-designer | UI-спека | claude-opus-5-5 | gpt-6.1-sol | high |
+| explore-opus | Исследование, диагностика | claude-opus-5-5 | gpt-6.2-sol | medium |
+| impl-sonnet | Механические правки | sonnet | gpt-6.2-sol | high |
+| impl-opus | Нетривиальная реализация | claude-opus-5-5 | gpt-6.2-sol | high |
+| review-opus | Независимое ревью | claude-opus-5-5 | gpt-6.2-sol | high |
+| product-critic | Продуктовые риски | claude-opus-5-5 | gpt-6.2-sol | high |
+| arch-critic | Архитектурные риски | claude-opus-5-5 | gpt-6.2-sol | high |
+| ui-designer | UI-спека | claude-opus-5-5 | gpt-6.2-sol | high |
 
 Это заданные профилями значения, не обещание доступности моделей в аккаунте. Названия opus/sonnet в Codex — идентификаторы ролей. При недоступной роли сообщите об этом, используйте разрешённого универсального агента с переданными правилами либо последовательную работу. Универсальный агент не получает исключения «только чтение» от хука только по тексту обещания.
 

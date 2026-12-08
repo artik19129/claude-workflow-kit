@@ -1,6 +1,6 @@
 name = "ui-designer"
 description = "Дизайнер интерфейса: короткая UI-спека до реализации — экраны, состояния, раскладка, компоненты, токены, тексты. Только чтение; запускать только для задач с UI, после уточнения продуктового поведения."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 developer_instructions = '''

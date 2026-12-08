@@ -648,7 +648,7 @@ safe('T21 Codex agent profiles', function () {
     const description = /^description: (.+)$/m.exec(fs.readFileSync(path.join(KIT, 'kit/agents', role + '.md'), 'utf8'));
     check('T21 Claude description is YAML-safe ' + role, !!description && typeof JSON.parse(description[1]) === 'string');
     const text = read(d, '.codex/agents/' + role + '.toml');
-    check('T21 model and effort ' + role, text.includes('model = "gpt-6.1-sol"') && text.includes('model_reasoning_effort = "' + (role === 'explore-opus' ? 'medium' : 'high') + '"') && text.includes('name = "' + role + '"') && text.includes('developer_instructions = '));
+    check('T21 model and effort ' + role, text.includes('model = "gpt-6.2-sol"') && text.includes('model_reasoning_effort = "' + (role === 'explore-opus' ? 'medium' : 'high') + '"') && text.includes('name = "' + role + '"') && text.includes('developer_instructions = '));
   }
   write(d, '.codex/agents/custom.toml', 'user profile');
   write(d, '.codex/agents/explore-opus.toml', 'drift');
