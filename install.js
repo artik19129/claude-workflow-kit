@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
+const localInstall = require('./lib/local-install.js');
 
 const KIT_ROOT = __dirname;
 const KIT_DIR = path.join(KIT_ROOT, 'kit');
@@ -64,6 +65,8 @@ function parseArgs(argv) {
     if (arg === '--target' || arg.indexOf('--target=') === 0) {
       opts.target = arg === '--target' ? argv[++i] : arg.slice(9);
       if (!['claude', 'codex', 'both'].includes(opts.target)) fail('--target: ожидается claude, codex или both');
+    } else if (arg === '--local') {
+      opts.local = true;
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
     } else if (arg === '--no-design-skill') {
@@ -94,7 +97,7 @@ function parseArgs(argv) {
 function usage() {
   return (
     'Использование: node install.js <install|update|status|uninstall> <путь-к-проекту>' +
-    ' [--target claude|codex|both] [--node <путь к node>] [--design-skill|--no-design-skill] [--dry-run]'
+    ' [--target claude|codex|both] [--local] [--node <путь к node>] [--design-skill|--no-design-skill] [--dry-run]'
   );
 }
 
@@ -162,6 +165,9 @@ function writeFileSafe(file, content, dryRun) {
 function kitOwnedFiles(opts) {
   const withDesignSkill = !opts || opts.designSkill !== false;
   const items = [];
+  if (opts?.local) {
+    items.push({ src: path.join(KIT_DIR, 'CLAUDE.section.md'), dest: '.claude/rules/workflow-kit.md' });
+  }
   for (const src of listFiles(path.join(KIT_DIR, 'agents'))) {
     if (!/\.md$/i.test(src)) continue;
     items.push({ src: src, dest: path.join('.claude', 'agents', path.basename(src)) });
@@ -499,7 +505,7 @@ function settingsHooks(settings) {
 }
 
 function mergeHooks(project, opts) {
-  const file = path.join(project, '.claude', 'settings.json');
+  const file = settingsPath(project, opts);
   const loaded = readSettings(file);
   const settings = loaded.data;
   const fragment = loadHooksFragment(opts.node);
@@ -524,8 +530,13 @@ function mergeHooks(project, opts) {
   writeSettings(file, settings, loaded.text, opts.dryRun);
 }
 
-function removeHooks(project, dryRun, allowDelete) {
-  const file = path.join(project, '.claude', 'settings.json');
+function settingsPath(project, opts) {
+  return path.join(project, '.claude', opts.local ? 'settings.local.json' : 'settings.json');
+}
+
+function removeHooks(project, opts, allowDelete) {
+  const { dryRun } = opts;
+  const file = settingsPath(project, opts);
   const loaded = readSettings(file);
   if (loaded.text === null) {
     log('без изменений', '.claude/settings.json');
@@ -711,6 +722,7 @@ function writeKitJson(project, opts, created) {
     installed_at: installedAt,
     node: opts.node === null ? null : opts.node,
     design_skill: opts.designSkill !== false,
+    ...(opts.local && { local_excludes: opts.excludes.patterns }),
     created_claude_md: inherit('created_claude_md', created.claudeMd),
     created_settings: inherit('created_settings', created.settings),
   };
@@ -773,11 +785,13 @@ function preflight(project, opts, checkNode) {
   gitignoreBlockLines();
   const fragment = loadHooksFragment(opts.node);
 
-  const claudeText = readText(path.join(project, 'CLAUDE.md'));
-  if (claudeText !== null) countClaudeBlocks(claudeText);
-  const gitignoreText = readText(path.join(project, '.gitignore'));
-  if (gitignoreText !== null) findBlock(splitGitignore(gitignoreText));
-  const settingsFile = path.join(project, '.claude', 'settings.json');
+  if (!opts.local) {
+    const claudeText = readText(path.join(project, 'CLAUDE.md'));
+    if (claudeText !== null) countClaudeBlocks(claudeText);
+    const gitignoreText = readText(path.join(project, '.gitignore'));
+    if (gitignoreText !== null) findBlock(splitGitignore(gitignoreText));
+  }
+  const settingsFile = settingsPath(project, opts);
   if (readText(settingsFile) !== null) {
     const hooks = settingsHooks(readSettings(settingsFile).data);
     for (const event of Object.keys(fragment)) {
@@ -790,59 +804,45 @@ function preflight(project, opts, checkNode) {
   if (checkNode) probeNode(opts.node, opts.nodeFlag);
 }
 
-function projectState(project) {
+function projectState(project, opts) {
   return {
     claudeMd: !exists(path.join(project, 'CLAUDE.md')),
-    settings: !exists(path.join(project, '.claude', 'settings.json')),
+    settings: !exists(settingsPath(project, opts)),
   };
 }
 
 function commandInstall(project, opts) {
-  preflight(project, opts, true);
-  const created = projectState(project);
-  ensureDesignSkill(opts);
+  const created = projectState(project, opts);
   kitOwnedFiles(opts).forEach((item) => copyKitFile(project, item, opts.dryRun));
-  applyClaudeSection(project, opts.dryRun);
+  if (!opts.local) applyClaudeSection(project, opts.dryRun);
   mergeHooks(project, opts);
-  applyGitignore(project, opts.dryRun);
+  if (!opts.local) applyGitignore(project, opts.dryRun);
   writeKitJson(project, opts, created);
 
   copyProjectFiles(project, opts.dryRun);
   warnTaskTemplate(project);
-  generateBoard(project, opts.dryRun);
-}
-
-function commandUpdate(project, opts) {
-  applyKitJsonDefaults(project, opts);
-  preflight(project, opts, true);
-  const created = projectState(project);
-  ensureDesignSkill(opts);
-  kitOwnedFiles(opts).forEach((item) => copyKitFile(project, item, opts.dryRun));
-  applyClaudeSection(project, opts.dryRun);
-  mergeHooks(project, opts);
-  applyGitignore(project, opts.dryRun);
-  writeKitJson(project, opts, created);
-  copyProjectFiles(project, opts.dryRun);
-  warnTaskTemplate(project);
-  generateBoard(project, opts.dryRun);
+  if (!opts.local || opts.excludes.patterns.includes('/tasks/_index.md')) generateBoard(project, opts.dryRun);
 }
 
 function commandUninstall(project, opts) {
-  preflight(project, opts, false);
   const installed = readKitJson(project) || {};
-  const items = kitOwnedFiles();
+  const items = opts.local ? installed.local_excludes
+    .filter(rule => /^\/\.claude\/(agents|hooks|skills|rules)\//.test(rule) && !rule.split('/').includes('..'))
+    .map(rule => ({ dest: rule.slice(1) })) : kitOwnedFiles();
   let removed = 0;
   for (const item of items) {
     if (removeFile(project, item.dest, opts.dryRun)) removed++;
   }
-  if (!exists(path.join(designSkillDir(), 'SKILL.md'))) {
+  if (!opts.local && !exists(path.join(designSkillDir(), 'SKILL.md'))) {
     removed += removeDir(project, path.join('.claude', 'skills', DESIGN_SKILL), opts.dryRun) ? 1 : 0;
   }
   if (removed === 0) log('без изменений', '.claude/agents, .claude/skills, .claude/hooks');
   removeFile(project, path.join('.claude', 'kit.json'), opts.dryRun);
-  removeHooks(project, opts.dryRun, installed.created_settings === true);
-  removeClaudeSection(project, opts.dryRun, installed.created_claude_md === true);
-  removeGitignore(project, opts.dryRun);
+  removeHooks(project, opts, installed.created_settings === true);
+  if (!opts.local) {
+    removeClaudeSection(project, opts.dryRun, installed.created_claude_md === true);
+    removeGitignore(project, opts.dryRun);
+  }
   pruneEmptyDirs(project, opts.dryRun);
   log('пропущен (project-owned)', 'tasks/, docs/decisions.md, docs/specs/');
 }
@@ -899,9 +899,9 @@ function commandStatus(project, opts) {
     const actual = (claudeText.match(SECTION_RE) || [''])[0].trim();
     sectionState = actual === expected.trim() ? 'совпадает' : 'отличается';
   }
-  rows.push({ state: sectionState, target: 'CLAUDE.md (секция кита)' });
+  if (!opts.local) rows.push({ state: sectionState, target: 'CLAUDE.md (секция кита)' });
 
-  const settings = readSettings(path.join(project, '.claude', 'settings.json'));
+  const settings = readSettings(settingsPath(project, opts));
   const fragment = loadHooksFragment(opts.node);
   let total = 0;
   let present = 0;
@@ -921,13 +921,13 @@ function commandStatus(project, opts) {
   }
   rows.push({
     state: present === total ? 'совпадает' : present + ' из ' + total,
-    target: '.claude/settings.json (хуки кита)',
+    target: rel(project, settingsPath(project, opts)) + ' (хуки кита)',
   });
 
   const gitignoreText = readText(path.join(project, '.gitignore'));
   let gitignoreState;
   if (gitignoreText === null) gitignoreState = 'отсутствует';
-  else {
+  else if (!opts.local) {
     const gitignoreLines = splitGitignore(gitignoreText);
     const strays = strayClaudeLines(gitignoreLines, findBlock(gitignoreLines));
     gitignoreState = strays.length === 0 ? 'совпадает' : 'отличается';
@@ -939,7 +939,7 @@ function commandStatus(project, opts) {
       );
     }
   }
-  rows.push({ state: gitignoreState, target: '.gitignore: вне блока нет строк, игнорирующих .claude' });
+  if (!opts.local) rows.push({ state: gitignoreState, target: '.gitignore: вне блока нет строк, игнорирующих .claude' });
 
   const width = rows.reduce((max, row) => Math.max(max, row.state.length), 0) + 2;
   for (const row of rows) lines.push(row.state.padEnd(width) + row.target);
@@ -982,25 +982,47 @@ function main() {
   if (!isDir(KIT_DIR)) fail('каталог кита не найден: ' + KIT_DIR);
 
   try {
-    if (opts.target !== 'claude') {
-      const codex = require('./lib/codex.js');
-      codex.preflight(project, opts);
-      if (opts.target === 'both' && opts.command !== 'status') preflight(project, opts, opts.command !== 'uninstall');
-      if (opts.target === 'codex') {
-        process.exit(codex.run(project, opts, VERSION));
+    const codex = require('./lib/codex.js');
+    const targets = opts.target === 'both' ? ['claude', 'codex'] : [opts.target];
+    const installing = ['install', 'update'].includes(opts.command);
+    const clients = targets.map(target => {
+      const client = localInstall.installMode(project, target, opts);
+      if (target === 'codex') {
+        if (!client.designSkillSet && client.previous) client.designSkill = client.previous.design_skill;
+        codex.preflight(project, client);
+      } else {
+        if (client.command === 'update' || client.local) applyKitJsonDefaults(project, client);
+        if (client.command !== 'status') preflight(project, client, installing);
+        if (installing) ensureDesignSkill(client);
       }
-      if (opts.command === 'status') {
-        const codexStatus = codex.run(project, opts, VERSION);
-        process.exit(Math.max(codexStatus, commandStatus(project, opts)));
+
+      if (client.local) {
+        const claude = target === 'claude';
+        const owned = claude ? kitOwnedFiles(client).map(item => normalizeSlashes(item.dest)) : [...codex.payload(client).keys()];
+        owned.push(claude ? '.claude/kit.json' : '.codex/workflow-kit.json');
+        const settings = claude ? '.claude/settings.local.json' : '.codex/hooks.json';
+        client.excludes = localInstall.prepare(project, target, client, owned, settings);
+      }
+      return { target, client };
+    });
+
+    let status = 0;
+    for (const { target, client } of clients) {
+      if (client.local && client.command === 'uninstall' && !client.previous) continue;
+      if (client.local && installing) client.excludes.apply();
+      if (target === 'codex') status = Math.max(status, codex.run(project, client, VERSION));
+      else if (installing) commandInstall(project, client);
+      else if (client.command === 'uninstall') commandUninstall(project, client);
+      else status = Math.max(status, commandStatus(project, client));
+
+      if (!client.local) continue;
+      if (client.command === 'uninstall') client.excludes.apply();
+      if (client.command === 'status' && !client.excludes.current) {
+        warn('info/exclude: требуется update для ' + target);
+        status = 1;
       }
     }
-    if (opts.command === 'status') {
-      process.exit(commandStatus(project, opts));
-    }
-    if (opts.command === 'install') commandInstall(project, opts);
-    if (opts.command === 'update') commandUpdate(project, opts);
-    if (opts.command === 'uninstall') commandUninstall(project, opts);
-    if (opts.target === 'both') require('./lib/codex.js').run(project, opts, VERSION);
+    if (opts.command === 'status') process.exit(status);
   } catch (e) {
     process.stderr.write('install.js: ' + (e && e.stack ? e.stack : e) + '\n');
     process.exit(1);

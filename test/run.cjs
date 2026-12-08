@@ -803,6 +803,66 @@ safe('T24 state and path regressions', function () {
   check('T24 routing references memory in both clients', entries.every(text => text.includes('docs/memory/project.md') && text.includes('Workflow-Task')));
 });
 
+safe('local lifecycle', function () {
+  const d = mk('local lifecycle');
+  git(d, ['init', '-q']);
+  const original = '# personal rule\n/local-note.txt\n';
+  write(d, '.git/info/exclude', original);
+  for (const file of ['AGENTS.md', 'CLAUDE.md', '.gitignore']) write(d, file, '# shared\n');
+  git(d, ['add', '--', 'CLAUDE.md', '.gitignore']);
+  write(d, 'app.js', 'module.exports = 1;\n');
+  const args = ['--target', 'both', '--no-design-skill'];
+  const preview = run(['install', d, ...args, '--local', '--dry-run']);
+  check('local preview leaves repository untouched', preview.status === 0 && read(d, '.git/info/exclude') === original && !read(d, '.codex/hooks.json'));
+
+  const install = run(['install', d, ...args, '--local']);
+  check('local install both', install.status === 0, install.err);
+  const exclude = read(d, '.git/info/exclude');
+  write(d, 'tasks/VC-101.md', 'task');
+  write(d, 'docs/memory/storage.md', 'lesson');
+  write(d, '.claude/agents/team.md', 'team agent');
+  const visible = git(d, ['add', '--dry-run', '.']).out;
+  check('local dry-run add shows only application and user files', lines(visible).length === 3 &&
+    ['app.js', 'AGENTS.md', '.claude/agents/team.md'].every(name => visible.includes(name)), visible);
+  check('local shared instructions and gitignore kept', ['AGENTS.md', 'CLAUDE.md', '.gitignore'].every(file => read(d, file) === '# shared\n'));
+  const event = cp.spawnSync(process.execPath, [path.join(d, '.codex/workflow/guard.js')], {
+    encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: d }),
+  });
+  check('local Codex injects project instructions at session start', event.status === 0 &&
+    JSON.parse(event.stdout).hookSpecificOutput.additionalContext.includes('Читаемость обязательна'));
+  check('local Claude has project rules and local hooks', read(d, '.claude/rules/workflow-kit.md').includes('Читаемость обязательна') &&
+    Boolean(json(d, '.claude/settings.local.json').hooks.PreToolUse) && !read(d, '.claude/settings.json'));
+  check('local update remembers mode and keeps excludes stable', run(['update', d, ...args]).status === 0 && read(d, '.git/info/exclude') === exclude);
+  check('local status healthy', run(['status', d, ...args]).status === 0);
+  write(d, '.git/info/exclude', original);
+  check('local status detects missing block and update repairs it', run(['status', d, ...args]).status === 1 &&
+    run(['update', d, ...args]).status === 0 && read(d, '.git/info/exclude') === exclude);
+  const removeClaude = run(['uninstall', d, '--target', 'claude']);
+  check('local partial uninstall preserves Codex and shared rules', removeClaude.status === 0 &&
+    git(d, ['check-ignore', '-q', 'tasks/VC-101.md']).status === 0 && run(['status', d, '--target', 'codex']).status === 0);
+  const removeCodex = run(['uninstall', d, '--target', 'codex']);
+  check('local uninstall preserves private rules and documents', removeCodex.status === 0 &&
+    read(d, '.git/info/exclude') === original && read(d, 'docs/memory/storage.md') === 'lesson' &&
+    read(d, '.claude/agents/team.md') === 'team agent' && !read(d, '.claude/rules/workflow-kit.md') && !read(d, '.codex/hooks.json'));
+});
+
+safe('local conflicts', function () {
+  const d = mk('local conflict');
+  git(d, ['init', '-q']);
+  write(d, '.codex/hooks.json', '{}\n');
+  git(d, ['add', '--', '.codex/hooks.json']);
+  const before = read(d, '.git/info/exclude');
+  const result = run(['install', d, '--target', 'both', '--local', '--no-design-skill']);
+  check('local detects tracked hook conflict before installing either client', result.status === 1 &&
+    read(d, '.codex/hooks.json') === '{}\n' && read(d, '.git/info/exclude') === before && !read(d, '.claude/kit.json'));
+  const e = mk('local visibility');
+  git(e, ['init', '-q']);
+  write(e, '.gitignore', '!/.codex/workflow/instructions.md\n');
+  const negation = run(['install', e, '--local', '--target', 'both', '--no-design-skill']);
+  check('local rejects higher-priority Git inclusion before writes', negation.status === 1 &&
+    negation.err.includes('instructions.md') && !read(e, '.claude/kit.json'));
+});
+
 let failed = 0;
 try {
   failed = results.filter((r) => r.indexOf('FAIL') === 0).length;

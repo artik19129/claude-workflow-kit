@@ -164,7 +164,13 @@ function handle(root, input) {
   const tasks = selection(root, input);
   if (event === 'SessionStart' || event === 'UserPromptSubmit') {
     const summary = tasks.slice(0, 8).map(t => t.id + ': ' + (t.error || t.data.status + ', ' + t.data.size)).join('; ');
-    return context(event, (summary || 'Нет активных задач.') + ' M/L: утверждённая спека до реализации. Бриф: Workflow-Task: VC-NNN. Done: проверка и критерии. Память: только релевантные домены workflow-memory и docs/memory.');
+    const localInstructions = path.join(__dirname, 'instructions.md');
+    let localHint = '';
+    if (path.basename(__dirname) === 'workflow' && fs.existsSync(localInstructions)) {
+      localHint = event === 'SessionStart' ? '\n' + fs.readFileSync(localInstructions, 'utf8') :
+        ' Правила локальной установки: .codex/workflow/instructions.md.';
+    }
+    return context(event, (summary || 'Нет активных задач.') + ' M/L: утверждённая спека до реализации. Бриф: Workflow-Task: VC-NNN. Done: проверка и критерии. Память: только релевантные домены workflow-memory и docs/memory.' + localHint);
   }
   if (event === 'PreToolUse') {
     const tool = String(input.tool_name || '').split('.').pop();
