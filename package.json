@@ -1,9 +1,10 @@
 {
   "name": "claude-workflow-kit",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "license": "MIT",
   "scripts": {
-    "test": "node test/run.cjs"
+    "test": "node test/run.cjs",
+    "test:codex": "node test/codex-smoke.cjs"
   }
 }

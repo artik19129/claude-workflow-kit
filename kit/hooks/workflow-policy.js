@@ -123,9 +123,7 @@ function acceptanceIssue(root, t) {
   if (problem) return problem;
   const sections = spec.splitBody(t.text);
   const evidence = sections.find(s => /^Приёмка/.test(s.name));
-  const body = evidence ? evidence.lines.join('\n') : '';
-  if (!/(?:\b(?:node|npm|pnpm|yarn|pytest|python|cargo|go|dotnet|make)\b|ручн[а-я]* провер)/i.test(body) ||
-      !/(?:код(?: выхода)?\s*[:=→—-]?\s*0|exit\s*[:=]?\s*0|\bPASS\b|успешн|пройден)/i.test(body)) {
+  if (!evidence || !hasVerification(evidence.lines)) {
     return t.id + ': в «Приёмка» нет команды/ручной проверки и результата';
   }
   const criteriaText = t.data.size === 'S' ? t.text : spec.readSpec(root, t.data.spec).text;
@@ -134,6 +132,25 @@ function acceptanceIssue(root, t) {
     return t.id + ': критерии приёмки не отмечены';
   }
   return null;
+}
+
+function hasVerification(lines) {
+  // An explicit exit code works for any project's toolchain.
+  const exitCode = /(?:код(?: выхода)?|\bexit(?: code)?)\s*[:=→—-]?\s*(-?\d+)\b/gi;
+  const success = /\bPASS\b|успешн|пройден/i;
+  const legacyCheck = /\b(?:node|npm|pnpm|yarn|pytest|python|cargo|go|dotnet|make)\b|ручн[а-я]* провер/i;
+  const body = lines.join('\n');
+  if (body.search(exitCode) === -1) return legacyCheck.test(body) && success.test(body);
+  return lines.some((line, index) => {
+    const codes = [...line.matchAll(exitCode)];
+    if (codes.length) {
+      const command = line.slice(0, codes[0].index);
+      const previousLine = lines[index - 1] || '';
+      const hasCommand = /[\p{L}\d]/u.test(command) || legacyCheck.test(previousLine);
+      return hasCommand && codes.every(match => Number(match[1]) === 0);
+    }
+    return false;
+  });
 }
 
 function handle(root, input) {

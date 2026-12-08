@@ -567,6 +567,24 @@ safe('T19 Codex hooks lifecycle', function () {
   fs.mkdirSync(path.join(d, 'nested'));
   const invoked = cp.spawnSync(hooksModule.COMMAND, { shell: true, cwd: path.join(d, 'nested'), input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'test', cwd: path.join(d, 'nested') }), encoding: 'utf8' });
   check('T19 portable command from nested cwd', invoked.status === 0 && JSON.parse(invoked.stdout).hookSpecificOutput.hookEventName === 'SessionStart', invoked.stderr);
+  const config = json(d, '.codex/hooks.json');
+  delete config.hooks.Stop[0].hooks[0].commandWindows; // Pre-1.6 installation.
+  config.hooks.PreToolUse.at(-1).hooks[0].commandWindows = 'echo unrelated';
+  write(d, '.codex/hooks.json', JSON.stringify(config));
+  check('T19 platform command drift detected', run(['status', d, '--target', 'codex']).status === 1);
+  const custom = run(['update', d, '--target', 'codex', '--node', process.execPath]);
+  check('T19 migrate hook and remember node', custom.status === 0 && run(['status', d, '--target', 'codex']).status === 0);
+  const handlers = json(d, '.codex/hooks.json').hooks.PreToolUse.flatMap(group => group.hooks);
+  check('T19 exactly one migrated handler plus foreign hook', handlers.length === 2 && handlers[0].command === foreign.command);
+  const handler = handlers[1];
+  const executable = process.platform === 'win32' ? handler.commandWindows : handler.command;
+  const fromNested = cp.spawnSync(executable, {
+    shell: true, cwd: path.join(d, 'nested'), encoding: 'utf8',
+    input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: d }),
+  });
+  check('T19 custom node preserves JSON stdin/stdout', fromNested.status === 0 && JSON.parse(fromNested.stdout).hookSpecificOutput.hookEventName === 'SessionStart', fromNested.stderr);
+  const invalid = mk('unavailable node');
+  check('T19 unavailable node blocks both before writes', run(['install', invalid, '--target', 'both', '--node', path.join(invalid, 'absent')]).status === 1 && listAll(invalid).length === 0);
   check('T19 uninstall hooks', run(['uninstall', d, '--target', 'codex']).status === 0);
   const after = json(d, '.codex/hooks.json');
   check('T19 only foreign config remains', after.description === 'user metadata' && after.hooks.PreToolUse.length === 1 && after.hooks.SessionEnd.length === 1 && !after.hooks.Stop);
@@ -610,6 +628,11 @@ safe('T20 Codex gate', function () {
   check('T20 Stop no infinite loop', !guard.handle(d, { ...base, hook_event_name: 'Stop', stop_hook_active: true }).decision);
   write(d, 'tasks/VC-001.md', '---\nid: VC-001\nsize: S\nstatus: done\n---\n## Критерии приёмки\n- [x] результат\n## Приёмка (свидетельства)\nnode --test: код 0, 3 PASS\n');
   check('T20 complete acceptance allowed', !guard.handle(d, { ...base, hook_event_name: 'Stop' }).decision);
+  const done = read(d, 'tasks/VC-001.md');
+  for (const [result, blocked] of [['./gradlew test → exit 0, 12 tests', false], ['npm test: exit 12, 3 PASS', true], ['exit 0', true]]) {
+    write(d, 'tasks/VC-001.md', done.replace('node --test: код 0, 3 PASS', result));
+    check('T20 verification evidence ' + result, (guard.handle(d, { ...base, hook_event_name: 'Stop' }).decision === 'block') === blocked);
+  }
   write(d, 'tasks/VC-002.md', '---\nid: VC-002\nsize: M\nstatus: discuss\nspec:\n---\n');
   guard.handle(d, { ...base, hook_event_name: 'UserPromptSubmit', prompt: '$task VC-002' });
   check('T20 explicit task selects pending gate', blocked(invoke('apply_patch', patch('src/x.js'))));
